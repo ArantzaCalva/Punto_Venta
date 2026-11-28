@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Administrador - Inventario</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+<div class="max-w-7xl mx-auto p-6">
+    <header class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6 flex flex-col md:flex-row justify-between gap-4 items-center">
+        <div>
+            <h1 class="text-2xl font-bold">👑 Panel de Administrador</h1>
+            <p id="usuarioActual" class="text-sm text-slate-500 mt-1">CRUD completo de las tablas del sistema</p>
+        </div>
+        <button onclick="cerrarSesion()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-sm font-semibold">Cerrar sesión</button>
+    </header>
+
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6">
+        <div class="flex flex-col md:flex-row gap-4 md:items-end">
+            <div class="flex-1">
+                <label class="text-xs font-semibold">Tabla que deseas administrar</label>
+                <select id="tabla" class="w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-300 bg-white"></select>
+            </div>
+            <button onclick="cargarTabla()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl font-semibold">Consultar</button>
+        </div>
+        <p class="text-xs text-slate-500 mt-3">El administrador tiene CRUD sobre roles, usuarios, categorías, proveedores, productos, historial, ventas y detalles.</p>
+    </section>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+            <h2 id="tituloFormulario" class="text-lg font-bold mb-4">Nuevo registro</h2>
+            <form id="formCrud" class="space-y-3"></form>
+            <div class="flex gap-2 mt-4">
+                <button id="btnGuardar" type="submit" form="formCrud" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl font-semibold">Guardar</button>
+                <button id="btnCancelar" type="button" onclick="cancelarEdicion()" class="hidden px-4 py-2.5 rounded-xl bg-slate-100">Cancelar</button>
+            </div>
+            <p id="mensaje" class="text-sm text-center mt-4 min-h-5"></p>
+        </section>
+
+        <section class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+            <div class="flex justify-between items-center mb-4">
+                <div>
+                    <h2 class="text-lg font-bold">Registros</h2>
+                    <p id="subtitulo" class="text-xs text-slate-500"></p>
+                </div>
+                <button onclick="cargarTabla()" class="text-xs bg-slate-100 hover:bg-slate-200 px-3 py-2 rounded-lg">Actualizar</button>
+            </div>
+
+            <div class="overflow-x-auto max-h-[600px]">
+                <table class="w-full text-xs">
+                    <thead id="cabecera"></thead>
+                    <tbody id="cuerpo"></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+</div>
+
+<script>
+const API_URL = "";
+const token = sessionStorage.getItem("token");
+const user = JSON.parse(sessionStorage.getItem("user") || "null");
+
+if (!token || !user || user.rol !== "ADMIN") {
+    window.location.href = "/login.html";
+}
+
+document.getElementById("usuarioActual").textContent = `${user.nombre} · ADMINISTRADOR`;
+
+let metadata = {};
+let registros = [];
+let editId = null;
+
+function headers() {
+    return { "Authorization": `Bearer ${token}` };
+}
+
+async function respuesta(response) {
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+        cerrarSesion();
+        throw new Error("Sesión expirada");
+    }
+    if (!response.ok) throw new Error(data.detail || "Ocurrió un error");
+    return data;
+}
+
+async function cargarMetadata() {
+    const response = await fetch(`${API_URL}/api/admin/tables`, { headers: headers() });
+    metadata = await respuesta(response);
+
+    const select = document.getElementById("tabla");
+    select.innerHTML = "";
+
+    Object.keys(metadata).forEach(nombre => {
+        select.innerHTML += `<option value="${nombre}">${nombre}</option>`;
+    });
+
+    select.addEventListener("change", () => {
+        editId = null;
+        construirFormulario();
+        cargarTabla();
+    });
+
+    construirFormulario();
+    cargarTabla();
+}
+
+function tablaActual() {
+    return document.getElementById("tabla").value;
+}
+
+function construirFormulario(registro = null) {
+    const tabla = tablaActual();
+    if (!metadata[tabla]) return;
+
+    const config = metadata[tabla];
+    const form = document.getElementById("formCrud");
+    form.innerHTML = "";
+
+    config.columns.forEach(column => {
+        const value = registro && registro[column] !== null && registro[column] !== undefined ? registro[column] : "";
+        const label = config.labels[column] || column;
+        const type = column === "password" ? "password" :
+                     ["precio_compra", "precio_venta", "total", "total_reembolso", "precio_unitario"].includes(column) ? "number" :
+                     ["id_rol", "id_categoria", "id_proveedor", "id_producto", "id_usuario", "id_venta", "id_detalle_venta", "id_devolucion", "cantidad", "stock_actual", "stock_minimo", "stock_anterior", "stock_nuevo"].includes(column) ? "number" : "text";
+
+        let control = "";
+
+        if (column === "activo") {
+            control = `<select name="${column}" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white">
+                <option value="true" ${String(value) === "true" ? "selected" : ""}>Sí</option>
+                <option value="false" ${String(value) === "false" ? "selected" : ""}>No</option>
+            </select>`;
+        } else if (column === "tipo_movimiento") {
+            control = `<select name="${column}" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white">
+                ${["ENTRADA","SALIDA","AJUSTE","VENTA","DEVOLUCION"].map(v => `<option value="${v}" ${value === v ? "selected" : ""}>${v}</option>`).join("")}
+            </select>`;
+        } else if (["descripcion", "direccion", "motivo"].includes(column)) {
+            control = `<textarea name="${column}" class="w-full px-3 py-2.5 rounded-xl border border-slate-300">${escapeHtml(value)}</textarea>`;
+        } else {
+            const step = ["precio_compra","precio_venta","total","total_reembolso","precio_unitario"].includes(column) ? "0.01" : "1";
+            control = `<input name="${column}" type="${type}" step="${step}" value="${escapeAttribute(value)}" ${column !== "password" ? "" : ""} class="w-full px-3 py-2.5 rounded-xl border border-slate-300">`;
+        }
+
+        form.innerHTML += `<div><label class="block text-xs font-semibold text-slate-600 mb-1">${label}</label>${control}</div>`;
+    });
+
+    document.getElementById("tituloFormulario").textContent = editId === null ? "Nuevo registro" : `Editar registro #${editId}`;
+    document.getElementById("btnCancelar").classList.toggle("hidden", editId === null);
+}
+
+function escapeHtml(value) {
+    return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function escapeAttribute(value) {
+    return escapeHtml(value).replaceAll('"', "&quot;");
+}
+
+async function cargarTabla() {
+    const tabla = tablaActual();
+    if (!tabla) return;
+
+    const response = await fetch(`${API_URL}/api/admin/${tabla}`, { headers: headers() });
+    registros = await respuesta(response);
+
+    const config = metadata[tabla];
+    document.getElementById("subtitulo").textContent = `${registros.length} registro(s) · clave: ${config.pk}`;
+
+    const cabecera = document.getElementById("cabecera");
+    const cuerpo = document.getElementById("cuerpo");
+
+    cabecera.innerHTML = `<tr class="border-b text-left uppercase text-slate-400">
+        <th class="py-3 pr-3">ID</th>
+        ${config.columns.map(c => `<th class="py-3 pr-3">${config.labels[c] || c}</th>`).join("")}
+        <th class="py-3 text-right">Acciones</th>
+    </tr>`;
+
+    cuerpo.innerHTML = registros.map(row => `
+        <tr class="border-b hover:bg-slate-50 align-top">
+            <td class="py-3 pr-3 font-bold">${row[config.pk]}</td>
+            ${config.columns.map(c => `<td class="py-3 pr-3 max-w-[180px] break-words">${escapeHtml(row[c])}</td>`).join("")}
+            <td class="py-3 text-right whitespace-nowrap">
+                <button onclick="editar(${row[config.pk]})" class="bg-indigo-50 text-indigo-700 px-2 py-1 rounded-lg mr-1">Editar</button>
+                <button onclick="eliminar(${row[config.pk]})" class="bg-red-50 text-red-700 px-2 py-1 rounded-lg">Eliminar</button>
+            </td>
+        </tr>`).join("");
+}
+
+function editar(id) {
+    const config = metadata[tablaActual()];
+    const row = registros.find(r => Number(r[config.pk]) === Number(id));
+    if (!row) return;
+    editId = id;
+    construirFormulario(row);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function cancelarEdicion() {
+    editId = null;
+    document.getElementById("formCrud").reset();
+    construirFormulario();
+}
+
+document.getElementById("formCrud").addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const tabla = tablaActual();
+    const config = metadata[tabla];
+    const formData = new FormData(event.target);
+    const payload = {};
+
+    config.columns.forEach(column => {
+        let value = formData.get(column);
+
+        if (value === "") {
+            payload[column] = null;
+            return;
+        }
+
+        if (column === "activo") {
+            payload[column] = value === "true";
+        } else if (["id_rol", "id_categoria", "id_proveedor", "id_producto", "id_usuario", "id_venta", "id_detalle_venta", "id_devolucion", "cantidad", "stock_actual", "stock_minimo", "stock_anterior", "stock_nuevo"].includes(column)) {
+            payload[column] = Number(value);
+        } else if (["precio_compra", "precio_venta", "total", "total_reembolso", "precio_unitario"].includes(column)) {
+            payload[column] = Number(value);
+        } else {
+            payload[column] = value;
+        }
+    });
+
+    // Al editar un usuario, una contraseña vacía significa "no cambiarla".
+    if (tabla === "usuarios" && editId !== null && !payload.password) {
+        delete payload.password;
+    }
+
+    try {
+        const url = editId === null
+            ? `${API_URL}/api/admin/${tabla}`
+            : `${API_URL}/api/admin/${tabla}/${editId}`;
+
+        const response = await fetch(url, {
+            method: editId === null ? "POST" : "PUT",
+            headers: { ...headers(), "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        await respuesta(response);
+
+        const mensaje = document.getElementById("mensaje");
+        mensaje.className = "text-sm text-center mt-4 min-h-5 text-emerald-600";
+        mensaje.textContent = editId === null ? "Registro creado correctamente." : "Registro actualizado correctamente.";
+
+        editId = null;
+        event.target.reset();
+        construirFormulario();
+        cargarTabla();
+    } catch (error) {
+        const mensaje = document.getElementById("mensaje");
+        mensaje.className = "text-sm text-center mt-4 min-h-5 text-red-600";
+        mensaje.textContent = error.message;
+    }
+});
+
+async function eliminar(id) {
+    const tabla = tablaActual();
+
+    if (!confirm(`¿Eliminar el registro #${id} de ${tabla}?`)) return;
+
+    try {
+        const response = await fetch(`${API_URL}/api/admin/${tabla}/${id}`, {
+            method: "DELETE",
+            headers: headers()
+        });
+        await respuesta(response);
+        cargarTabla();
+    } catch (error) {
+        document.getElementById("mensaje").className = "text-sm text-center mt-4 min-h-5 text-red-600";
+        document.getElementById("mensaje").textContent = error.message;
+    }
+}
+
+function cerrarSesion() {
+    sessionStorage.clear();
+    window.location.href = "/login.html";
+}
+
+cargarMetadata();
+</script>
+</body>
+</html>

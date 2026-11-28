@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Almacenista - Inventario</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+<div class="max-w-7xl mx-auto p-6">
+    <header class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6 flex flex-col md:flex-row justify-between gap-4 items-center">
+        <div>
+            <h1 class="text-2xl font-bold">📦 Panel de Almacenista</h1>
+            <p id="usuarioActual" class="text-sm text-slate-500 mt-1"></p>
+        </div>
+        <button onclick="cerrarSesion()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-sm font-semibold">Cerrar sesión</button>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+            <h2 class="text-lg font-bold mb-1">Movimiento de inventario</h2>
+            <p class="text-xs text-slate-500 mb-5">El almacenista solo puede realizar entradas, salidas y ajustes.</p>
+
+            <form id="formMovimiento" class="space-y-4">
+                <div>
+                    <label class="text-xs font-semibold">Producto</label>
+                    <select id="producto" required class="w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-300 bg-white"></select>
+                </div>
+
+                <div>
+                    <label class="text-xs font-semibold">Tipo de movimiento</label>
+                    <select id="tipo" required class="w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-300 bg-white">
+                        <option value="ENTRADA">ENTRADA</option>
+                        <option value="SALIDA">SALIDA</option>
+                        <option value="AJUSTE">AJUSTE</option>
+                    </select>
+                    <p id="ayudaAjuste" class="text-xs text-slate-400 mt-1">En AJUSTE, la cantidad será el nuevo stock.</p>
+                </div>
+
+                <div>
+                    <label class="text-xs font-semibold">Cantidad</label>
+                    <input id="cantidad" type="number" min="0" required class="w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-300">
+                </div>
+
+                <div>
+                    <label class="text-xs font-semibold">Motivo</label>
+                    <textarea id="motivo" required placeholder="Ej. Recepción de mercancía, merma, conteo físico..." class="w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-300"></textarea>
+                </div>
+
+                <button class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-xl">Aplicar movimiento</button>
+            </form>
+
+            <p id="mensaje" class="text-sm text-center mt-4 min-h-5"></p>
+        </section>
+
+        <section class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+            <div class="flex justify-between items-center mb-4">
+                <div>
+                    <h2 class="text-lg font-bold">Existencias</h2>
+                    <p class="text-xs text-slate-500">Consulta de stock actual y stock mínimo.</p>
+                </div>
+                <button onclick="cargarProductos()" class="text-xs bg-slate-100 hover:bg-slate-200 px-3 py-2 rounded-lg">Actualizar</button>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="border-b text-xs uppercase text-slate-400">
+                            <th class="text-left py-3">Producto</th>
+                            <th class="text-left py-3">Código</th>
+                            <th class="text-left py-3">Stock</th>
+                            <th class="text-left py-3">Mínimo</th>
+                            <th class="text-left py-3">Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tablaProductos"></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+</div>
+
+<script>
+const API_URL = "";
+const token = sessionStorage.getItem("token");
+const user = JSON.parse(sessionStorage.getItem("user") || "null");
+
+if (!token || !user || user.rol !== "ALMACENISTA") {
+    window.location.href = "/login.html";
+}
+
+document.getElementById("usuarioActual").textContent = `${user.nombre} · ALMACENISTA`;
+
+function headers() {
+    return { "Authorization": `Bearer ${token}` };
+}
+
+async function respuesta(response) {
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+        cerrarSesion();
+        throw new Error("Sesión expirada");
+    }
+    if (!response.ok) throw new Error(data.detail || "Ocurrió un error");
+    return data;
+}
+
+async function cargarProductos() {
+    const response = await fetch(`${API_URL}/api/productos`, { headers: headers() });
+    const productos = await respuesta(response);
+
+    const select = document.getElementById("producto");
+    const tabla = document.getElementById("tablaProductos");
+
+    select.innerHTML = '<option value="">Selecciona un producto</option>';
+    tabla.innerHTML = "";
+
+    productos.forEach(p => {
+        select.innerHTML += `<option value="${p.id_producto}">${p.id_producto} - ${p.nombre} (stock: ${p.stock_actual})</option>`;
+
+        const bajo = p.stock_actual <= p.stock_minimo;
+        tabla.innerHTML += `
+            <tr class="border-b hover:bg-slate-50">
+                <td class="py-3 font-semibold">${p.nombre}</td>
+                <td class="py-3 text-slate-500">${p.codigo_barras}</td>
+                <td class="py-3 font-bold">${p.stock_actual}</td>
+                <td class="py-3">${p.stock_minimo}</td>
+                <td class="py-3"><span class="px-2 py-1 rounded-lg text-xs ${bajo ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}">${bajo ? 'Stock bajo' : 'OK'}</span></td>
+            </tr>`;
+    });
+}
+
+document.getElementById("formMovimiento").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const mensaje = document.getElementById("mensaje");
+
+    try {
+        const response = await fetch(`${API_URL}/api/inventario/movimiento`, {
+            method: "POST",
+            headers: { ...headers(), "Content-Type": "application/json" },
+            body: JSON.stringify({
+                id_producto: Number(document.getElementById("producto").value),
+                tipo_movimiento: document.getElementById("tipo").value,
+                cantidad: Number(document.getElementById("cantidad").value),
+                motivo: document.getElementById("motivo").value.trim()
+            })
+        });
+
+        const data = await respuesta(response);
+        mensaje.className = "text-sm text-center mt-4 min-h-5 text-emerald-600";
+        mensaje.textContent = `Movimiento realizado. Stock: ${data.stock_anterior} → ${data.stock_nuevo}`;
+        event.target.reset();
+        cargarProductos();
+    } catch (error) {
+        mensaje.className = "text-sm text-center mt-4 min-h-5 text-red-600";
+        mensaje.textContent = error.message;
+    }
+});
+
+function cerrarSesion() {
+    sessionStorage.clear();
+    window.location.href = "/login.html";
+}
+
+cargarProductos();
+</script>
+</body>
+</html>
